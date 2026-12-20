@@ -1,0 +1,25 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Secrets
+.env
+
+# Data and model artefacts (re-created by `make data` and `make train`)
+data/raw/
+data/processed/
+mlflow.db
+mlruns/
+mlartifacts/
+
+# Generated reports that are large or change every run
+reports/drift/*.html
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

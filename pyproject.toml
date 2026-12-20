@@ -1,0 +1,72 @@
+[project]
+name = "bank-mlops"
+version = "0.1.0"
+description = "A monitored model in production: MLflow registry, FastAPI scoring service, MongoDB prediction logs, Evidently drift checks and a retraining trigger in GitHub Actions."
+authors = [{ name = "Ziyanda Hadebe" }]
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    # cryptography 49+ ships no Intel macOS wheels; 48.0.1 is the newest that installs everywhere.
+    "cryptography==48.0.1",
+    # Evidently 0.7 imports pandas internals that were removed in pandas 3, so pandas stays on 2.x.
+    "evidently==0.7.23",
+    "fastapi==0.168.3",
+    "httpx==0.29.0",
+    "mlflow==3.18.2",
+    "pandas==2.3.3",
+    "pyarrow==26.0.1",
+    "pydantic-settings==2.16.4",
+    "pymongo==4.20.3",
+    "scikit-learn==1.10.0",
+    "uvicorn[standard]==0.58.0",
+]
+
+[project.scripts]
+bank-mlops = "bank_mlops.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "mongomock==4.3.0",
+    "mypy==2.5.0",
+    "pandas-stubs==2.3.3.260113",
+    "pytest==9.2.0",
+    "ruff==0.17.8",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "N", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# Upper-case X for feature matrices is the scikit-learn convention.
+"**/*.py" = ["N803", "N806"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src", "tests"]
+strict = true
+# mlflow, evidently, sklearn and mongomock ship partial or no type hints.
+ignore_missing_imports = true
+disallow_untyped_calls = false
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_decorators = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    "ignore::FutureWarning",
+    "ignore::UserWarning",
+    "ignore::SyntaxWarning",
+]
