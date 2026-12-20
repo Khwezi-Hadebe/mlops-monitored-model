@@ -29,6 +29,16 @@ The model is intentionally plain: one-hot encoding plus scikit-learn's `HistGrad
 
 An honest note on the first model: its time-ordered holdout ROC AUC is only about 0.44. In 2008 almost nobody had been contacted before, so there is little customer-level signal, and the macro features are constant within a month, so the trees learn the month rather than anything that carries forward. A random split would have reported about 0.59 and hidden that. I keep this weak starting point on purpose: it is realistic for a new campaign with little history, and it is exactly the kind of model that monitoring should catch.
 
+## Serving, logging and drift checks
+
+- `make serve` starts the FastAPI service (OpenAPI docs at http://localhost:8000/docs). It serves whichever version holds the `champion` alias and asks the registry every 60 seconds whether that has changed, so a promotion reaches the API without a restart.
+- Endpoints: `POST /predict`, `POST /predict/batch`, `POST /feedback` (actual outcomes, which arrive later), `GET /model`, `GET /monitoring/summary`, `GET /monitoring/report` (the latest Evidently HTML report) and `GET /health`.
+- Every prediction is written to MongoDB (`mlops_monitored_model.predictions`) with its inputs, score and model version. When the outcome arrives through `/feedback` it is added to the same document. If MongoDB is down the API still scores, returns `prediction_id: null` and logs the error, so an outage is visible rather than silent.
+- `make simulate PERIODS="2009-03 2009-04"` replays production months against the API and then sends the true outcomes back as feedback.
+- `make monitor` compares the latest window of logged inputs with the champion's own training rows using Evidently, measures live ROC AUC on labelled predictions, stores the result in `monitoring_runs` and writes `reports/drift/latest.html`.
+
+What I learnt tuning the drift check on this data: most columns take only a handful of values (the macro indicators hold one value per month, `pdays` is 999 for almost everyone). Normed Wasserstein and PSI over-react to that, so even a random sample of the training rows looked drifted. Treating those columns as categories with Jensen-Shannon distance fixed it: a training sample now shows 0% drift while production windows show 70 to 90%. I also leave `month` and `day_of_week` out of the check because they change by design.
+
 ## Planned architecture
 
 1. Download a real public dataset and split it in time: an early period to train on and a later period that is replayed as "production traffic".
@@ -50,6 +60,10 @@ make data    # download, clean and split the dataset into data/processed (about 
 make profile # per-month profile in reports/data_profile.md
 make train   # train, log to MLflow (sqlite:///mlflow.db) and register the champion
 make backtest # how the frozen champion scores month by month
+make mongo   # MongoDB in Docker on localhost:27017
+make serve   # API on http://localhost:8000 (second terminal)
+make simulate PERIODS="2009-03 2009-04"   # replay two months of traffic (third terminal)
+make monitor # drift + live performance check
 make test    # run the tests
 make lint    # ruff + mypy
 ```

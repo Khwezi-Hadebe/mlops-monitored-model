@@ -1,13 +1,19 @@
 """Command-line entry point: `python -m bank_mlops <command>` (the Makefile wraps each one)."""
 
 import argparse
+import json
 import logging
+import os
 from collections.abc import Callable
+from pathlib import Path
 
-from bank_mlops import data, train
+import httpx
+
+from bank_mlops import data, monitor, registry, simulate, train
 from bank_mlops.config import Settings, get_settings
 from bank_mlops.download import download_dataset
 from bank_mlops.reporting import markdown_table, write_markdown
+from bank_mlops.storage import MonitoringRuns, PredictionLog, connect
 
 Command = Callable[[Settings, argparse.Namespace], int]
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -76,6 +82,47 @@ def cmd_backtest(settings: Settings, _args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_simulate(settings: Settings, args: argparse.Namespace) -> int:
+    """Replay production months against a running API (see `make serve`)."""
+    _, production = data.load_processed(settings.processed_dir)
+    periods = args.periods or sorted(production[data.PERIOD].unique())[:3]
+    with httpx.Client(base_url=args.api_url, timeout=120) as client:
+        simulate.replay(client, production, periods)
+    return 0
+
+
+def cmd_monitor(settings: Settings, _args: argparse.Namespace) -> int:
+    """Check drift and live performance; tell GitHub Actions whether to retrain."""
+    champion = registry.get_by_alias(settings, settings.champion_alias)
+    if champion is None:
+        print("No champion registered yet. Run `make train` first.")
+        return 1
+    database = connect(settings)
+    result = monitor.run_check(
+        settings,
+        PredictionLog(database[settings.predictions_collection]),
+        MonitoringRuns(database[settings.monitoring_collection]),
+        champion,
+        registry.load_reference(settings, champion),
+    )
+    summary_path = settings.reports_dir / "monitoring" / "latest.json"
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    summary_path.write_text(json.dumps(result.to_document(), default=str, indent=2))
+    write_github_output({"retrain": str(result.retrain).lower()})
+    print(f"Retrain recommended: {result.retrain}. " + "; ".join(result.reasons))
+    return 0
+
+
+def write_github_output(values: dict[str, str]) -> None:
+    """Expose values as step outputs when running inside GitHub Actions; no-op elsewhere."""
+    output_file = os.environ.get("GITHUB_OUTPUT")
+    if not output_file:
+        return
+    with Path(output_file).open("a", encoding="utf-8") as handle:
+        for key, value in values.items():
+            handle.write(f"{key}={value}\n")
+
+
 COMMANDS: dict[str, tuple[str, Command]] = {
     "info": ("Show the effective configuration", cmd_info),
     "download": ("Download the UCI Bank Marketing dataset", cmd_download),
@@ -83,6 +130,8 @@ COMMANDS: dict[str, tuple[str, Command]] = {
     "profile": ("Write a per-month data profile to reports/", cmd_profile),
     "train": ("Train on the reference period and register the model", cmd_train),
     "backtest": ("Score the champion on each production month", cmd_backtest),
+    "simulate": ("Replay production months against the API", cmd_simulate),
+    "monitor": ("Check drift and live performance, decide on retraining", cmd_monitor),
 }
 
 
@@ -91,6 +140,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     parsers = {name: sub.add_parser(name, help=text) for name, (text, _) in COMMANDS.items()}
     parsers["download"].add_argument("--force", action="store_true", help="Download again")
+    parsers["simulate"].add_argument("--api-url", default="http://localhost:8000")
+    parsers["simulate"].add_argument(
+        "--periods", nargs="*", help="Months to replay, e.g. 2009-03 2009-04 (default: first 3)"
+    )
     return parser
 
 

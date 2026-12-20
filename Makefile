@@ -5,7 +5,7 @@ RUN := uv run
 # MLflow prints an assistant hint on every import; it is noise for this project.
 export MLFLOW_DISABLE_AGENT_HINT := 1
 
-.PHONY: help setup info download data profile train backtest mlflow-ui test lint format clean
+.PHONY: help setup info download data profile train backtest mlflow-ui mongo serve simulate monitor test lint format clean
 
 help:  ## Show this help
 	@grep -E '^[a-z0-9-]+:.*## ' $(firstword $(MAKEFILE_LIST)) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -16,6 +16,8 @@ setup:  ## Install Python 3.12 dependencies and create .env from the example
 
 info:  ## Show the effective configuration
 	$(RUN) python -m bank_mlops info
+
+# --- Data and model -------------------------------------------------------------------------
 
 download:  ## Download the UCI Bank Marketing dataset into data/raw
 	$(RUN) python -m bank_mlops download
@@ -34,6 +36,22 @@ backtest:  ## Score the frozen champion month by month (reports/backtest.md)
 
 mlflow-ui:  ## Open the MLflow UI on http://localhost:5000
 	$(RUN) mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000
+
+# --- Serving and monitoring -----------------------------------------------------------------
+
+mongo:  ## Start MongoDB in Docker (docker compose up -d mongo)
+	docker compose up -d mongo
+
+serve:  ## Start the scoring API on http://localhost:8000 (docs at /docs)
+	$(RUN) uvicorn bank_mlops.api.app:create_default_app --factory --port 8000
+
+simulate:  ## Replay production months against the API, e.g. make simulate PERIODS="2009-03 2009-04"
+	$(RUN) python -m bank_mlops simulate $(if $(PERIODS),--periods $(PERIODS),)
+
+monitor:  ## Check drift (Evidently) and live performance; decide whether to retrain
+	$(RUN) python -m bank_mlops monitor
+
+# --- Quality --------------------------------------------------------------------------------
 
 test:  ## Run the tests (no services or downloads needed)
 	$(RUN) python -m pytest

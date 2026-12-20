@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     drift_share_threshold: float = Field(default=0.3, gt=0, le=1)
     min_labelled_for_performance: int = Field(default=200, gt=0)
     roc_auc_floor: float = Field(default=0.70, gt=0, lt=1)
+    min_new_labels_for_retrain: int = Field(default=500, gt=0)
+    retrain_window_rows: int = Field(default=15000, gt=0)
     min_promotion_gain: float = Field(default=0.0, ge=0)
 
     random_seed: int = 42

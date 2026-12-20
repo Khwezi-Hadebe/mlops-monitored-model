@@ -4,6 +4,7 @@ Kept deliberately plain (one-hot encoding plus gradient-boosted trees) because t
 project is what happens around the model after it ships, not squeezing out the last 0.01 AUC.
 """
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -97,3 +98,8 @@ def evaluate_by_period(pipeline: Pipeline, df: pd.DataFrame) -> pd.DataFrame:
     for period, group in df.groupby(PERIOD, sort=True):
         rows.append({PERIOD: period, **evaluate(group[TARGET], predict_proba(pipeline, group))})
     return pd.DataFrame(rows)
+
+
+def json_safe(metrics: Metrics) -> dict[str, float | None]:
+    """Replace NaN with None so metrics can be stored in MongoDB and returned as JSON."""
+    return {k: (None if math.isnan(v) else round(v, 4)) for k, v in metrics.items()}
