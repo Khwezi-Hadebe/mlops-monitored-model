@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     reports_dir: Path = Path("reports")
 
+    # Rows up to and including this month train the first model; later months are replayed
+    # as production traffic.
+    reference_end_period: str = Field(default="2008-12", pattern=r"^\d{4}-\d{2}$")
+
     # MLflow: tracking server or local SQLite file, and the registered model it serves.
     mlflow_tracking_uri: str = "sqlite:///mlflow.db"
     mlflow_experiment: str = "bank-term-deposit"

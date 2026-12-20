@@ -3,7 +3,7 @@
 PY_SRC := src tests
 RUN := uv run
 
-.PHONY: help setup info test lint format clean
+.PHONY: help setup info download data profile test lint format clean
 
 help:  ## Show this help
 	@grep -E '^[a-z0-9-]+:.*## ' $(firstword $(MAKEFILE_LIST)) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -14,6 +14,15 @@ setup:  ## Install Python 3.12 dependencies and create .env from the example
 
 info:  ## Show the effective configuration
 	$(RUN) python -m bank_mlops info
+
+download:  ## Download the UCI Bank Marketing dataset into data/raw
+	$(RUN) python -m bank_mlops download
+
+data: download  ## Download, clean, validate and split the data into data/processed
+	$(RUN) python -m bank_mlops prepare
+
+profile:  ## Write the per-month data profile to reports/data_profile.md
+	$(RUN) python -m bank_mlops profile
 
 test:  ## Run the tests (no services or downloads needed)
 	$(RUN) python -m pytest
