@@ -18,6 +18,17 @@ That window runs straight through the 2008 financial crisis, which is why I pick
 - Rows up to `2008-12` become the reference (training) set, 27,690 rows. Rows from `2009-03` onwards, 13,498 rows, are replayed later as production traffic.
 - `make profile` writes [reports/data_profile.md](reports/data_profile.md) with rows, subscription rate and Euribor per month.
 
+## The model and the registry
+
+The model is intentionally plain: one-hot encoding plus scikit-learn's `HistGradientBoostingClassifier`, predicting the probability that a client subscribes. The interesting part is the lifecycle around it.
+
+- `make train` trains on the first 80% of the reference period (in time order) and scores the last 20%. It logs parameters, holdout metrics, the model and the exact training rows to MLflow, registers a new version of `bank-term-deposit`, and gives it the `champion` alias if no champion exists yet. It never replaces an existing champion: that is the retrain job's call, and it needs evidence.
+- The training rows are stored with each version (`reference/reference.parquet`) because they become the drift baseline for that version.
+- `make backtest` scores the frozen champion on every production month and writes [reports/backtest.md](reports/backtest.md).
+- `make mlflow-ui` opens the MLflow UI on http://localhost:5000 to browse runs, versions and aliases.
+
+An honest note on the first model: its time-ordered holdout ROC AUC is only about 0.44. In 2008 almost nobody had been contacted before, so there is little customer-level signal, and the macro features are constant within a month, so the trees learn the month rather than anything that carries forward. A random split would have reported about 0.59 and hidden that. I keep this weak starting point on purpose: it is realistic for a new campaign with little history, and it is exactly the kind of model that monitoring should catch.
+
 ## Planned architecture
 
 1. Download a real public dataset and split it in time: an early period to train on and a later period that is replayed as "production traffic".
@@ -37,6 +48,8 @@ make setup   # uv sync + create .env from .env.example
 make info    # show the effective configuration
 make data    # download, clean and split the dataset into data/processed (about 1 MB download)
 make profile # per-month profile in reports/data_profile.md
+make train   # train, log to MLflow (sqlite:///mlflow.db) and register the champion
+make backtest # how the frozen champion scores month by month
 make test    # run the tests
 make lint    # ruff + mypy
 ```
