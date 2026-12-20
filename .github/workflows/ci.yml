@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   lint-and-test:
@@ -19,3 +20,47 @@ jobs:
         run: make lint
       - name: Test
         run: make test
+
+  # The whole loop against a real MongoDB, with no accounts or secrets: train, serve, replay
+  # two months of traffic, run the monitor, and retrain only if the monitor says so.
+  end-to-end:
+    needs: lint-and-test
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:8.0
+        ports: ["27017:27017"]
+    env:
+      MONGODB_URI: mongodb://localhost:27017
+      MLFLOW_TRACKING_URI: sqlite:///mlflow.db
+      MODEL_REFRESH_SECONDS: "5"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - name: Download and prepare data
+        run: make data
+      - name: Train and register the champion
+        run: make train
+      - name: Start the API
+        run: |
+          nohup make serve > api.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf localhost:8000/health && break; sleep 2; done
+      - name: Replay two production months
+        run: make simulate PERIODS="2009-03 2009-04"
+      - name: Monitor
+        id: monitor
+        run: make monitor
+      - name: Retrain (only when the monitor recommends it)
+        if: steps.monitor.outputs.retrain == 'true'
+        run: make retrain REASON="ci end-to-end drift check"
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-reports
+          path: |
+            reports/
+            api.log

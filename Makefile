@@ -5,7 +5,7 @@ RUN := uv run
 # MLflow prints an assistant hint on every import; it is noise for this project.
 export MLFLOW_DISABLE_AGENT_HINT := 1
 
-.PHONY: help setup info download data profile train backtest mlflow-ui mongo serve simulate monitor test lint format clean
+.PHONY: help setup info download data profile train backtest mlflow-ui mongo serve simulate monitor retrain demo demo-live reset-local test lint format clean
 
 help:  ## Show this help
 	@grep -E '^[a-z0-9-]+:.*## ' $(firstword $(MAKEFILE_LIST)) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -50,6 +50,20 @@ simulate:  ## Replay production months against the API, e.g. make simulate PERIO
 
 monitor:  ## Check drift (Evidently) and live performance; decide whether to retrain
 	$(RUN) python -m bank_mlops monitor
+
+retrain:  ## Train a challenger on new labelled traffic; promote it if it beats the champion
+	$(RUN) python -m bank_mlops retrain --reason "$(or $(REASON),manual)"
+
+# --- The whole loop -------------------------------------------------------------------------
+
+demo: reset-local train  ## Replay every production month: serve, monitor, retrain (in memory)
+	$(RUN) python -m bank_mlops demo
+
+demo-live: reset-local train  ## Same as demo but logs to the real MongoDB (fills the dashboard)
+	$(RUN) python -m bank_mlops demo --live-mongo
+
+reset-local:  ## Delete the local MLflow registry and drift report (not MongoDB, not data)
+	rm -rf mlflow.db mlruns reports/drift
 
 # --- Quality --------------------------------------------------------------------------------
 

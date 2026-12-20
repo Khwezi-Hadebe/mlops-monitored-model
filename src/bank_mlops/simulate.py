@@ -9,9 +9,11 @@ import logging
 from dataclasses import dataclass
 
 import httpx
+import numpy as np
 import pandas as pd
 
 from bank_mlops.data import FEATURES, PERIOD, TARGET
+from bank_mlops.model import Metrics, evaluate
 
 log = logging.getLogger(__name__)
 
@@ -22,9 +24,8 @@ BATCH_SIZE = 1000
 class ReplayedPeriod:
     period: str
     rows: int
-    mean_score: float
-    actual_rate: float
     model_versions: list[str]
+    metrics: Metrics
 
 
 def replay_period(client: httpx.Client, rows: pd.DataFrame, period: str) -> ReplayedPeriod:
@@ -51,16 +52,15 @@ def replay_period(client: httpx.Client, rows: pd.DataFrame, period: str) -> Repl
     result = ReplayedPeriod(
         period=period,
         rows=len(rows),
-        mean_score=sum(scores) / len(scores),
-        actual_rate=float(rows[TARGET].mean()),
         model_versions=sorted(versions),
+        metrics=evaluate(rows[TARGET], np.array(scores)),
     )
     log.info(
         "Replayed %s: %d rows, mean score %.3f vs actual rate %.3f (model v%s)",
         period,
         result.rows,
-        result.mean_score,
-        result.actual_rate,
+        result.metrics["mean_score"],
+        result.metrics["actual_rate"],
         ",".join(result.model_versions),
     )
     return result

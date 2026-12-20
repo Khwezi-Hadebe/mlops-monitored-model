@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 
-from bank_mlops import data, monitor, registry, simulate, train
+from bank_mlops import data, demo, monitor, registry, retrain, simulate, train
 from bank_mlops.config import Settings, get_settings
 from bank_mlops.download import download_dataset
 from bank_mlops.reporting import markdown_table, write_markdown
@@ -113,6 +113,35 @@ def cmd_monitor(settings: Settings, _args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_retrain(settings: Settings, args: argparse.Namespace) -> int:
+    """Train a challenger on new labelled traffic and promote it if it beats the champion."""
+    champion = registry.get_by_alias(settings, settings.champion_alias)
+    if champion is None:
+        print("No champion registered yet. Run `make train` first.")
+        return 1
+    database = connect(settings)
+    outcome = retrain.retrain(
+        settings, PredictionLog(database[settings.predictions_collection]), champion, args.reason
+    )
+    write_github_output(
+        {"promoted": str(outcome.promoted).lower(), "challenger": outcome.challenger_version or ""}
+    )
+    print(outcome.message)
+    return 0
+
+
+def cmd_demo(settings: Settings, args: argparse.Namespace) -> int:
+    """Replay all production months through serve, monitor and retrain; write the results."""
+    database = (
+        demo.live_database(settings) if args.live_mongo else demo.in_memory_database(settings)
+    )
+    steps = demo.run_demo(settings, database, create_indexes=args.live_mongo)
+    table = demo.write_results(settings, steps)
+    print(table.to_string(index=False))
+    print(f"Wrote {settings.reports_dir / 'results.md'}")
+    return 0
+
+
 def write_github_output(values: dict[str, str]) -> None:
     """Expose values as step outputs when running inside GitHub Actions; no-op elsewhere."""
     output_file = os.environ.get("GITHUB_OUTPUT")
@@ -132,6 +161,8 @@ COMMANDS: dict[str, tuple[str, Command]] = {
     "backtest": ("Score the champion on each production month", cmd_backtest),
     "simulate": ("Replay production months against the API", cmd_simulate),
     "monitor": ("Check drift and live performance, decide on retraining", cmd_monitor),
+    "retrain": ("Retrain a challenger and promote it if it is better", cmd_retrain),
+    "demo": ("Run the full loop over every production month", cmd_demo),
 }
 
 
@@ -143,6 +174,10 @@ def build_parser() -> argparse.ArgumentParser:
     parsers["simulate"].add_argument("--api-url", default="http://localhost:8000")
     parsers["simulate"].add_argument(
         "--periods", nargs="*", help="Months to replay, e.g. 2009-03 2009-04 (default: first 3)"
+    )
+    parsers["retrain"].add_argument("--reason", default="manual", help="Stored as a tag")
+    parsers["demo"].add_argument(
+        "--live-mongo", action="store_true", help="Log to the configured MongoDB, not in memory"
     )
     return parser
 

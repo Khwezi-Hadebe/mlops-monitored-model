@@ -1,0 +1,50 @@
+/*
+  Design tokens. Palette: ice blue (main, 60%), ocean (secondary, 30%), aqua green (accent, 10%).
+  Change the hex values here and the whole dashboard follows.
+*/
+:root {
+  /* Palette */
+  --ice-50: #f4fbfe;
+  --ice-100: #eaf6fb;
+  --ice-200: #d3ecf6;
+  --ice-300: #b5dced;
+  --ocean-500: #1a6e8e;
+  --ocean-700: #0b4f6c;
+  --ocean-900: #062f40;
+  --aqua-300: #7eecd0;
+  --aqua-500: #1fd1a5;
+  --aqua-700: #0f9e7b;
+
+  /* Roles */
+  --bg: var(--ice-100);
+  --surface: rgba(255, 255, 255, 0.72);
+  --surface-strong: #ffffff;
+  --border: rgba(11, 79, 108, 0.12);
+  --ink: var(--ocean-900);
+  --ink-muted: #3e6474;
+  --heading: var(--ocean-700);
+  --accent: var(--aqua-500);
+  --accent-ink: var(--ocean-900);
+  --focus: var(--aqua-700);
+
+  /* Gradients and glow */
+  --hero-gradient: linear-gradient(135deg, var(--ocean-900) 0%, var(--ocean-700) 55%, var(--ocean-500) 100%);
+  --accent-gradient: linear-gradient(135deg, var(--aqua-500), var(--aqua-300));
+  --glow: 0 0 0 1px rgba(31, 209, 165, 0.35), 0 8px 32px rgba(31, 209, 165, 0.25);
+  --shadow: 0 10px 30px rgba(6, 47, 64, 0.08);
+
+  /* Type, shape, spacing */
+  --font-display: "Sora", "Inter", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --radius-lg: 20px;
+  --radius-md: 14px;
+  --radius-pill: 999px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}

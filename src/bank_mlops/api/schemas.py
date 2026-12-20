@@ -94,3 +94,4 @@ class MonitoringSummary(BaseModel):
     traffic: dict[str, Any]
     checks: list[dict[str, Any]]
     report_available: bool
+    thresholds: dict[str, float]

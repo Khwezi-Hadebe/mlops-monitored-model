@@ -1,0 +1,85 @@
+name: Monitor and retrain
+
+# The production trigger. Every morning it checks the logged traffic for drift and falling
+# performance; if the monitor recommends it, a second job trains a challenger and promotes it
+# only if it beats the champion. Needs two repository secrets (see README):
+#   MONGODB_URI          e.g. a MongoDB Atlas connection string
+#   MLFLOW_TRACKING_URI  a reachable MLflow tracking server with the model registry
+on:
+  schedule:
+    - cron: "0 4 * * *" # 06:00 South African time
+  workflow_dispatch:
+    inputs:
+      force_retrain:
+        description: Retrain even if the monitor does not recommend it
+        type: boolean
+        default: false
+
+concurrency:
+  group: monitor-and-retrain
+  cancel-in-progress: false
+
+env:
+  MONGODB_URI: ${{ secrets.MONGODB_URI }}
+  MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    outputs:
+      configured: ${{ steps.config.outputs.configured }}
+      retrain: ${{ steps.monitor.outputs.retrain }}
+    steps:
+      - name: Check that the secrets are configured
+        id: config
+        run: |
+          if [ -n "$MONGODB_URI" ] && [ -n "$MLFLOW_TRACKING_URI" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::MONGODB_URI and MLFLOW_TRACKING_URI secrets are not set; skipping."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.config.outputs.configured == 'true'
+      - uses: astral-sh/setup-uv@v6
+        if: steps.config.outputs.configured == 'true'
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        if: steps.config.outputs.configured == 'true'
+        run: uv sync --locked --no-dev
+      - name: Check drift and live performance
+        id: monitor
+        if: steps.config.outputs.configured == 'true'
+        run: |
+          make monitor
+          echo "### Monitor" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat reports/monitoring/latest.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the Evidently report
+        if: steps.config.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: drift-report
+          path: reports/
+
+  retrain:
+    needs: monitor
+    if: >-
+      needs.monitor.outputs.configured == 'true' &&
+      (needs.monitor.outputs.retrain == 'true' || inputs.force_retrain)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: uv sync --locked --no-dev
+      - name: Train a challenger and promote it if it is better
+        id: retrain
+        run: |
+          make retrain REASON="scheduled monitor (run ${{ github.run_id }})" | tee retrain.log
+          echo "### Retrain" >> "$GITHUB_STEP_SUMMARY"
+          tail -n 1 retrain.log >> "$GITHUB_STEP_SUMMARY"

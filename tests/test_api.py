@@ -99,3 +99,21 @@ def test_monitoring_summary_and_missing_report(client: TestClient) -> None:
     assert summary["checks"] == []
     assert summary["report_available"] is False
     assert client.get("/monitoring/report").status_code == 404
+
+
+def test_dashboard_and_its_assets_are_served(client: TestClient) -> None:
+    page = client.get("/")
+    assert page.status_code == 200
+    assert "Term deposit propensity model" in page.text
+    for asset in ["tokens.css", "styles.css", "dashboard.js"]:
+        assert client.get(f"/static/{asset}").status_code == 200
+
+
+def test_summary_exposes_thresholds_for_the_dashboard(
+    client: TestClient, settings: Settings
+) -> None:
+    thresholds = client.get("/monitoring/summary").json()["thresholds"]
+    assert thresholds == {
+        "drift_share": settings.drift_share_threshold,
+        "roc_auc_floor": settings.roc_auc_floor,
+    }

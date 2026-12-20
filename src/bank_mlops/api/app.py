@@ -5,11 +5,13 @@ Run with `make serve`, which calls `uvicorn bank_mlops.api.app:create_default_ap
 """
 
 import logging
+from pathlib import Path
 from typing import Annotated
 
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from bank_mlops.api.model_provider import LoadedModel, ModelProvider
 from bank_mlops.api.schemas import (
@@ -29,6 +31,8 @@ from bank_mlops.storage import MonitoringRuns, PredictionLog, connect
 
 log = logging.getLogger(__name__)
 
+STATIC_DIR = Path(__file__).parent / "static"
+
 
 def create_app(
     settings: Settings,
@@ -41,6 +45,8 @@ def create_app(
         version="1.0.0",
         description="Scores clients with the MLflow champion and logs every prediction to MongoDB.",
     )
+
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     def champion() -> LoadedModel:
         loaded = provider.current()
@@ -82,6 +88,10 @@ def create_app(
             for pid, p in zip(ids, scores, strict=True)
         ]
 
+    @app.get("/", include_in_schema=False)
+    def dashboard() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
@@ -118,6 +128,10 @@ def create_app(
             traffic=predictions.stats(),
             checks=monitoring.latest(),
             report_available=settings.drift_report_path.exists(),
+            thresholds={
+                "drift_share": settings.drift_share_threshold,
+                "roc_auc_floor": settings.roc_auc_floor,
+            },
         )
 
     @app.get("/monitoring/report", response_class=FileResponse)
